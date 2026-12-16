@@ -50,7 +50,7 @@ export function toMarkdown({ key, sessions, notes }) {
   const out = [`# Focus ${key}`, ''];
   if (sessions.length) {
     const total = minutes(sessions.reduce((sum, s) => sum + s.focusedMs, 0));
-    out.push(`${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}, ${total} focused minutes`, '');
+    out.push(`${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}, ${total} focused ${total === 1 ? 'minute' : 'minutes'}`, '');
     out.push('| Date | Start | End | Minutes | Label |', '| --- | --- | --- | ---: | --- |');
     for (const s of sessions) {
       const label = s.label.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
