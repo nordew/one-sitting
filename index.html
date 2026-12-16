@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-view="set">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>One Sitting</title>
+<meta name="description" content="A focus timer with no account. Set any time, and export your day as Markdown. Sessions stay in your browser.">
+<meta property="og:title" content="One Sitting">
+<meta property="og:description" content="A focus timer with no account. Set any time, and export your day as Markdown.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://nordew.github.io/one-sitting/">
+<meta property="og:image" content="https://nordew.github.io/one-sitting/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#e6edef">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="geologica.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <div>
+    <h1>One Sitting</h1>
+    <p>No account. Sessions stay in this browser.</p>
+  </div>
+  <nav aria-label="Open in a new tab">
+    <a href="https://www.youtube.com/@ObsidianSoundfields" target="_blank" rel="noopener noreferrer" title="Obsidian Soundfields on YouTube">Ambient music</a>
+    <a href="https://excalidraw.com" target="_blank" rel="noopener noreferrer">Excalidraw</a>
+  </nav>
+</header>
+
+<main>
+  <input id="time" value="25:00" aria-label="Focus time in minutes, or minutes and seconds" autocomplete="off" spellcheck="false" inputmode="numeric" enterkeyhint="done">
+  <input id="label" placeholder="What are you working on?" aria-label="Session label, optional" maxlength="120" autocomplete="off" enterkeyhint="go">
+  <canvas id="scale" role="slider" tabindex="0" aria-label="Focus time" aria-valuemin="1" aria-valuemax="999" aria-valuenow="25"></canvas>
+  <button id="primary" type="button">Start</button>
+  <div id="status"><span id="message"></span><button id="cancel" type="button" hidden>Cancel</button></div>
+</main>
+
+<footer>
+  <form id="note-form">
+    <input id="note" placeholder="Jot a quick note" aria-label="Quick note, saved to today" maxlength="500" autocomplete="off" enterkeyhint="done">
+    <button type="submit">Save</button>
+  </form>
+  <div>
+    <button id="open-sessions" type="button">Sessions</button>
+    <button id="export-today" type="button">Export today</button>
+  </div>
+</footer>
+
+<dialog id="sessions" aria-labelledby="sessions-title">
+  <div class="sheet-head">
+    <h2 id="sessions-title">Sessions</h2>
+    <button id="close-sessions" type="button">Close</button>
+  </div>
+  <div id="days"></div>
+</dialog>
+
+<p id="live" class="sr" role="status"></p>
+<noscript>One Sitting needs JavaScript to run the timer.</noscript>
+</body>
+</html>

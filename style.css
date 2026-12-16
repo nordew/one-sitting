@@ -1,0 +1,252 @@
+@font-face {
+  font-family: Geologica;
+  src: url(geologica.woff2) format('woff2');
+  font-weight: 300 600;
+  font-display: block;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #e6edef;
+  --ink: #10302f;
+  --soft: #4b6664;
+  --mark: #0f7a6f;
+  --button: #0c3f3c;
+  --on-button: #f0f7f5;
+  --gutter: clamp(20px, 3vw, 40px);
+  --ease: cubic-bezier(.22, .8, .2, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #141c1d;
+    --ink: #dde8e7;
+    --soft: #92a5a4;
+    --mark: #45c2b1;
+    --button: #dde8e7;
+    --on-button: #10302f;
+  }
+}
+:root:is([data-view=run], [data-view=paused]) {
+  color-scheme: dark;
+  --bg: #0c3f3c;
+  --ink: #e3f1ec;
+  --soft: #9dc0b8;
+  --mark: #ffb92e;
+  --button: #e3f1ec;
+  --on-button: #0c3f3c;
+}
+:root[data-view=done] {
+  color-scheme: light;
+  --bg: #ffb92e;
+  --ink: #14302e;
+  --soft: #4d4a22;
+  --mark: #14302e;
+  --button: #14302e;
+  --on-button: #ffe9bd;
+}
+
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--bg); height: 100%; }
+body {
+  height: 100svh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font: 400 1rem/1.4 Geologica, system-ui, sans-serif;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, input { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; }
+button { cursor: pointer; }
+input { outline: 0; }
+input::placeholder { color: var(--soft); opacity: 1; }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 4px; border-radius: 6px; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+noscript { position: fixed; inset: auto 0 50%; text-align: center; }
+
+header, footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 24px var(--gutter);
+}
+header { padding-top: max(24px, env(safe-area-inset-top)); }
+footer { align-items: center; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+h1 { font-size: 1rem; font-weight: 600; }
+header p { color: var(--soft); font-size: .875rem; }
+nav, footer > div { display: flex; gap: 24px; white-space: nowrap; }
+nav a, footer button, #cancel, dialog button {
+  color: inherit;
+  font-size: .9375rem;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+  transition: text-decoration-color .2s;
+}
+/* Text buttons keep a 44px touch target without taking the space. */
+nav a, footer button, #cancel, dialog button { position: relative; }
+:is(nav a, footer button, #cancel, dialog button)::after { content: ''; position: absolute; inset: -12px -8px; }
+
+main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+#time {
+  --size: min(33vw, 34svh, 24rem);
+  width: 100%;
+  height: 1em;
+  text-align: center;
+  font-size: var(--size);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -.045em;
+  padding-right: .045em; /* the spacing after the last digit would push it off center */
+  font-feature-settings: 'tnum';
+  cursor: text;
+  caret-color: var(--mark);
+  transition: font-weight .9s var(--ease), opacity .4s;
+}
+#time.long { font-size: calc(var(--size) * .82); }
+#time:focus { outline: 0; } /* focusing selects the text, which shows it */
+#time:read-only { cursor: default; pointer-events: none; }
+#time::selection { background: color-mix(in srgb, var(--mark) 28%, transparent); }
+[data-view=run] #time { font-weight: 300; }
+[data-view=paused] #time { font-weight: 300; opacity: .5; }
+[data-view=done] #time { font-weight: 600; }
+
+#label {
+  width: min(100% - 2 * var(--gutter), 34rem);
+  height: 44px;
+  margin-top: 1svh;
+  text-align: center;
+  font-size: clamp(1.0625rem, 1.5vw, 1.375rem);
+  text-overflow: ellipsis;
+  border-bottom: 1px solid transparent;
+}
+#label:focus, #note:focus { outline: 0; border-radius: 0; }
+#label:focus { border-color: currentColor; }
+
+#scale {
+  display: block;
+  width: 100%;
+  height: clamp(88px, 19svh, 190px);
+  margin: 2.5svh 0 3svh;
+  color: var(--ink);
+  /* app.js draws with these two colors */
+  border: 0 solid var(--mark);
+  cursor: grab;
+  touch-action: none;
+  outline-offset: -2px;
+}
+#scale:active { cursor: grabbing; }
+:root:not([data-view=set]) #scale { cursor: default; }
+
+#primary {
+  flex: none;
+  min-width: 13rem;
+  height: 60px;
+  padding: 0 32px;
+  border-radius: 30px;
+  background: var(--button);
+  color: var(--on-button);
+  font-size: 1.1875rem;
+  font-weight: 500;
+  transition: transform .2s var(--ease);
+}
+#primary:active { transform: scale(.96); }
+
+#status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 var(--gutter);
+  text-align: center;
+  font-size: .9375rem;
+}
+#message { color: var(--soft); }
+
+#note-form { display: flex; align-items: center; gap: 16px; flex: 0 1 26rem; border-bottom: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+#note-form:focus-within { border-color: currentColor; }
+#note { flex: 1; min-width: 0; height: 40px; }
+#note-form button { opacity: 0; pointer-events: none; transition: opacity .2s; }
+#note:not(:placeholder-shown) + button { opacity: 1; pointer-events: auto; }
+
+dialog {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(30rem, 100%);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: 24px var(--gutter) max(24px, env(safe-area-inset-bottom));
+  background: var(--ink);
+  color: var(--bg);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  translate: 100% 0;
+  transition: translate .45s var(--ease), display .45s allow-discrete, overlay .45s allow-discrete;
+}
+dialog[open] { translate: 0 0; }
+@starting-style { dialog[open] { translate: 100% 0; } }
+dialog::backdrop { background: transparent; }
+dialog :focus-visible { outline-color: currentColor; }
+.sheet-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 32px; }
+h2 { font-size: 1.75rem; font-weight: 500; letter-spacing: -.02em; }
+.day { margin-bottom: 40px; }
+.day-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+h3 { font-size: 1.0625rem; font-weight: 600; }
+.day ul { list-style: none; padding: 0; }
+.day li { display: grid; grid-template-columns: 7.75rem 1fr auto; gap: 12px; padding: 7px 0; font-feature-settings: 'tnum'; font-size: .9375rem; }
+.day li span { overflow-wrap: anywhere; min-width: 0; }
+.day li :first-child { opacity: .72; }
+.day .note span:last-child { grid-column: 2 / -1; }
+
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+
+@media (max-width: 640px) {
+  header { padding-top: max(18px, env(safe-area-inset-top)); }
+  header p { max-width: 11rem; font-size: .8125rem; }
+  nav { flex-direction: column; align-items: flex-end; gap: 14px; }
+  nav a { font-size: .875rem; }
+  #primary { width: calc(100% - 2 * var(--gutter)); }
+  footer { flex-direction: column-reverse; align-items: stretch; gap: 18px; padding-top: 12px; }
+  footer > div { justify-content: space-between; }
+  #note-form { flex: none; }
+  dialog { inset: auto 0 0; width: 100%; height: 82dvh; border-radius: 24px 24px 0 0; translate: 0 100%; }
+  @starting-style { dialog[open] { translate: 0 100%; } }
+}
+@media (max-width: 640px) and (max-height: 600px) {
+  #time { --size: 29vw; }
+  #scale { margin: 4px 0 10px; }
+  #primary { height: 52px; }
+  header { padding-bottom: 8px; }
+  footer { gap: 10px; }
+}
+@media (max-height: 480px) {
+  header, footer { padding-block: 10px; }
+  #time { --size: min(24vw, 24svh); }
+  #label { height: 28px; margin: 0; }
+  #scale { height: 66px; margin: 4px 0; }
+  #primary { height: 44px; }
+  #status { min-height: 28px; margin-top: 2px; }
+  footer { flex-direction: row; align-items: center; }
+  #note-form { flex: 0 1 20rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::backdrop { transition-duration: .01ms !important; }
+}

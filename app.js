@@ -1,0 +1,619 @@
+import { MAX_MINUTES, formatClock, parseClock, dayKey, timeOfDay, minutes, groupByDay, toMarkdown } from './core.js';
+
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement;
+const time = $('time'), label = $('label'), scale = $('scale'), primary = $('primary');
+const message = $('message'), cancel = $('cancel'), note = $('note'), sheet = $('sessions');
+const themeColor = document.querySelector('meta[name=theme-color]');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Storage
+
+const KEY = 'one-sitting:';
+
+const STORAGE_ERROR = 'Not saved. This browser is blocking storage, or it is full.';
+const isTime = Number.isFinite;
+const isList = Array.isArray;
+const isActive = (a) => isTime(a?.id) && isTime(a.start) && isTime(a.duration) && (isTime(a.endsAt) || isTime(a.left));
+let canStore = true;
+
+function load(name, fallback, valid) {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(KEY + name);
+    if (raw === null) return fallback;
+    const value = JSON.parse(raw);
+    if (valid(value)) return value;
+  } catch {}
+  // Unreadable data is set aside, so the next save cannot overwrite it.
+  if (raw !== null) save(`${name}-unreadable`, raw);
+  return fallback;
+}
+
+function save(name, value) {
+  try {
+    if (value === null) localStorage.removeItem(KEY + name);
+    else localStorage.setItem(KEY + name, JSON.stringify(value));
+    canStore = true;
+  } catch {
+    canStore = false;
+  }
+  return canStore;
+}
+
+const loadSessions = () => load('sessions', [], isList);
+const loadNotes = () => load('notes', [], isList);
+const loadActive = () => load('active', null, isActive);
+
+// State. A running session is stored as the moment it ends, so a reload or a sleeping tab cannot make it drift.
+
+let view = 'set';
+let duration = load('duration', 25 * 60000, (d) => isTime(d) && d >= 1000);
+let active = loadActive(); // { id, start, duration, label, endsAt } or, while paused, { ..., endsAt: null, left }
+let finished = null;
+
+const left = () => (active.endsAt ? Math.max(0, active.endsAt - Date.now()) : active.left);
+
+function setView(next, { animate = true, notice } = {}) {
+  const from = markerShare();
+  view = next;
+  worker.postMessage(next === 'run');
+  keepAwake();
+
+  const paint = () => {
+    root.dataset.view = view;
+    const setting = view === 'set';
+    time.readOnly = !setting;
+    time.tabIndex = scale.tabIndex = setting ? 0 : -1;
+    scale.setAttribute('aria-disabled', !setting);
+    primary.textContent = { set: 'Start', run: 'Pause', paused: 'Resume', done: 'Set another' }[view];
+    cancel.hidden = view !== 'run' && view !== 'paused';
+    themeColor.content = getComputedStyle(root).getPropertyValue('--bg');
+    renderTime();
+    if (notice) say(notice);
+    else showStatus();
+    draw(performance.now());
+  };
+  if (animate && document.startViewTransition && !document.hidden && !reducedMotion.matches) wipe(paint, from);
+  else paint();
+}
+
+// The new color spreads from the marker across the page, and text changes color exactly at its edge.
+function wipe(paint, from) {
+  const transition = document.startViewTransition(paint);
+  transition.ready.then(() => {
+    root.animate(
+      { clipPath: [`inset(0 ${(1 - from) * 100}% 0 ${from * 100}%)`, 'inset(0)'] },
+      { duration: 850, easing: 'cubic-bezier(.5, 0, .1, 1)', pseudoElement: '::view-transition-new(root)' },
+    );
+  }, () => {}); // Rejects when another change interrupts this one. The paint still happened.
+}
+
+function start() {
+  if (!commitTime()) return;
+  time.blur();
+  settle();
+  const now = Date.now();
+  active = { id: now, start: now, duration, label: label.value.trim(), endsAt: now + duration };
+  const notice = save('active', active) ? undefined : STORAGE_ERROR;
+  tween({ zoom: 1, value: duration / 60000 }, 1100);
+  setView('run', { notice });
+  announce(`Started, ${formatClock(duration)}`);
+}
+
+function pause() {
+  active = { ...active, left: left(), endsAt: null };
+  save('active', active);
+  setView('paused', { animate: false });
+}
+
+function resume() {
+  active = { ...active, endsAt: Date.now() + active.left };
+  save('active', active);
+  setView('run', { animate: false });
+}
+
+function reset(notice) {
+  const from = active ? left() / 60000 : 0;
+  active = finished = null;
+  save('active', null);
+  label.value = '';
+  state.value = from;
+  tween({ zoom: 0, value: duration / 60000 }, 1000);
+  setView('set', { notice });
+}
+
+function finish({ restored = false } = {}) {
+  finished = { id: active.id, start: active.start, end: active.endsAt, focusedMs: active.duration, label: active.label ?? '' };
+  saveFinished();
+  if (canStore) save('active', null);
+  showFinished(restored);
+}
+
+function showFinished(restored) {
+  active = null;
+  if (!restored && Date.now() - finished.end < 120000) chime();
+  state.doneAt = restored ? 0 : performance.now();
+  setView('done', { animate: !restored });
+  announce(canStore ? `Done. ${minutes(finished.focusedMs)} minutes saved.` : `Done. ${STORAGE_ERROR}`);
+}
+
+// Replaces by id, so two open tabs finishing the same session store it once.
+function saveFinished() {
+  save('sessions', [...loadSessions().filter((s) => s.id !== finished.id), finished]);
+}
+
+// Another tab may have paused, cancelled or finished this session while this one was suspended.
+// Returns true when this tab had to change.
+function syncTabs() {
+  if (!canStore) return false;
+  const stored = loadActive();
+  if (!stored && !active) return false;
+  if (stored) {
+    if (!(document.hasFocus() && document.activeElement === label)) label.value = stored.label ?? '';
+    const same = stored.id === active?.id && stored.endsAt === active.endsAt;
+    active = stored;
+    if (same) return false;
+    finished = null;
+    Object.assign(state, { zoom: 1, tween: null, moving: false });
+    setView(stored.endsAt ? 'run' : 'paused');
+    return true;
+  }
+  finished = loadSessions().find((s) => s.id === active.id) ?? null;
+  if (finished) showFinished(false);
+  else reset();
+  return true;
+}
+
+function tick() {
+  if (view !== 'run') return;
+  if (left() > 0) renderTime();
+  else if (!syncTabs()) finish();
+}
+
+const worker = new Worker('tick.js');
+worker.onmessage = tick;
+
+// Keeps focus in the time field, so a mistyped time stops Start instead of being dropped on blur.
+primary.onmousedown = (e) => view === 'set' && e.preventDefault();
+primary.onclick = () => ({ set: start, run: pause, paused: resume, done: reset })[view]();
+cancel.onclick = () => {
+  reset('Cancelled. This session was not saved.');
+  primary.focus();
+};
+
+label.oninput = () => {
+  if (active) save('active', (active = { ...active, label: label.value.trim() }));
+  if (finished) {
+    finished.label = label.value.trim();
+    saveFinished();
+  }
+};
+label.onkeydown = (e) => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  label.blur();
+  if (view === 'set') start();
+};
+
+addEventListener('storage', (e) => e.key === KEY + 'active' && syncTabs());
+addEventListener('pageshow', (e) => e.persisted && syncTabs());
+
+document.addEventListener('visibilitychange', () => {
+  tick();
+  keepAwake();
+});
+
+// Text
+
+function renderTime() {
+  if (document.activeElement === time && view === 'set' && time.dataset.editing) return;
+  let text = 'Done';
+  if (view === 'set') text = formatClock(state.moving || (state.tween && duration % 60000 === 0) ? Math.round(state.value) * 60000 : duration);
+  else if (active) text = formatClock(left());
+  if (time.value !== text) {
+    time.value = text;
+    time.classList.toggle('long', text.length > 5);
+  }
+  const title = { set: 'One Sitting', run: `${text} One Sitting`, paused: `Paused ${text}`, done: 'Done. One Sitting' }[view];
+  if (document.title !== title) document.title = title;
+}
+
+const press = () => (matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click');
+let sayTimer;
+function showStatus() {
+  clearTimeout(sayTimer);
+  if (view === 'set') message.textContent = `Drag the scale, or ${press().toLowerCase()} the time to type`;
+  if (view === 'run' && active) message.textContent = soundReady() ? `Ends at ${timeOfDay(active.endsAt)}` : `${press()} anywhere to turn on sound`;
+  if (view === 'paused' && active) message.textContent = `Paused, ${formatClock(active.left)} left`;
+  if (view === 'done') message.textContent = !canStore ? STORAGE_ERROR : `${minutes(finished.focusedMs)} min saved, ${timeOfDay(finished.start)} to ${timeOfDay(finished.end)}`;
+}
+function say(text) {
+  showStatus();
+  message.textContent = text;
+  announce(text);
+  sayTimer = setTimeout(showStatus, 5000);
+}
+function announce(text) {
+  $('live').textContent = text;
+}
+
+// Typing a time
+
+time.onfocus = () => {
+  if (view !== 'set') return;
+  settle();
+  time.dataset.editing = '1';
+  requestAnimationFrame(() => time.select());
+};
+time.onblur = () => commitTime();
+time.onkeydown = (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault(); // or the same keypress would also click Start
+    if (commitTime()) primary.focus();
+  }
+  if (e.key === 'Escape') {
+    time.value = formatClock(duration);
+    time.blur();
+  }
+};
+
+function commitTime() {
+  if (!time.dataset.editing) return true;
+  const ms = parseClock(time.value);
+  if (ms === null) {
+    time.value = formatClock(duration);
+    time.select();
+    say(`Type minutes, like 25, or minutes and seconds, like 1:30. Up to ${MAX_MINUTES} minutes.`);
+    return false;
+  }
+  delete time.dataset.editing;
+  setDuration(ms);
+  tween({ value: ms / 60000 }, 600);
+  renderTime();
+  return true;
+}
+
+function setDuration(ms) {
+  duration = ms;
+  save('duration', ms);
+  describeScale(ms);
+}
+function describeScale(ms) {
+  scale.setAttribute('aria-valuenow', minutes(ms));
+  scale.setAttribute('aria-valuetext', `${formatClock(ms)} minutes`);
+}
+
+// Dragging the scale
+
+const clampMinutes = (v) => Math.min(MAX_MINUTES, Math.max(1, v));
+const settingPpm = () => (scale.clientWidth < 640 ? 11 : 15); // pixels per minute
+let drag = null;
+
+function settle() {
+  if (!state.moving && !state.tween) return;
+  if (state.moving) setDuration(Math.round(clampMinutes(state.value)) * 60000);
+  Object.assign(state, { moving: false, velocity: 0, tween: null, value: duration / 60000, zoom: 0 });
+}
+
+scale.onpointerdown = (e) => {
+  if (view !== 'set' || e.button) return;
+  if (document.activeElement === time) time.blur();
+  Object.assign(state, { tween: null, zoom: 0, moving: true, velocity: 0 });
+  drag = { x: e.clientX, t: e.timeStamp };
+  scale.setPointerCapture(e.pointerId);
+};
+scale.onpointermove = (e) => {
+  if (!drag) return;
+  const delta = (drag.x - e.clientX) / settingPpm();
+  const dt = Math.max(1, e.timeStamp - drag.t);
+  state.value = clampMinutes(state.value + delta);
+  state.velocity = state.velocity * 0.6 + (delta / dt) * 0.4;
+  drag = { x: e.clientX, t: e.timeStamp };
+};
+scale.onpointerup = scale.onpointercancel = (e) => {
+  if (!drag) return;
+  if (reducedMotion.matches || e.timeStamp - drag.t > 80) state.velocity = 0;
+  drag = null;
+  const target = Math.round(clampMinutes(state.value + state.velocity * 260));
+  glideTo(target);
+};
+scale.addEventListener('wheel', (e) => {
+  if (view !== 'set') return;
+  e.preventDefault();
+  const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : -e.deltaY;
+  Object.assign(state, { tween: null, zoom: 0, moving: true, value: clampMinutes(state.value + delta / settingPpm() / 2) });
+  clearTimeout(scale.wheelTimer);
+  scale.wheelTimer = setTimeout(() => state.moving && view === 'set' && !drag && glideTo(Math.round(state.value)), 120);
+}, { passive: false });
+scale.onkeydown = (e) => {
+  const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 5, PageDown: -5 }[e.key];
+  if (!step || view !== 'set') return;
+  e.preventDefault();
+  glideTo(Math.round(clampMinutes(duration / 60000 + step)));
+};
+
+function glideTo(target) {
+  state.moving = false;
+  setDuration(target * 60000);
+  tween({ value: target }, 500);
+}
+
+// Drawing. One camera covers every view: while setting it is centered on the chosen minute,
+// while running it zooms until the whole session fits the screen.
+
+const state = { value: 0, zoom: 0, tween: null, moving: false, velocity: 0, doneAt: 0 };
+let markerX = 0;
+const markerShare = () => clamp01(markerX / (innerWidth || 1));
+const ctx = scale.getContext('2d');
+const TICKS = [1, 5, 10, 60, 300, 900, 3600]; // seconds, each a multiple of the one before
+const NUMBERS = [60, 300, 600, 1800, 3600, 7200];
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const smooth = (v) => ((v = clamp01(v)), v * v * (3 - 2 * v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+function tween(to, ms) {
+  if (reducedMotion.matches) {
+    Object.assign(state, to, { tween: null });
+    return;
+  }
+  const { value, zoom } = state;
+  state.tween = { from: { value, zoom }, to: { value, zoom, ...to }, t0: performance.now(), ms };
+}
+
+const coarsest = (levels, n) => {
+  let i = levels.length - 1;
+  while (n % levels[i]) i--;
+  return levels[i];
+};
+
+function draw(now) {
+  const W = scale.clientWidth, H = scale.clientHeight, dpr = devicePixelRatio || 1;
+  if (scale.width !== Math.round(W * dpr) || scale.height !== Math.round(H * dpr)) {
+    scale.width = Math.round(W * dpr);
+    scale.height = Math.round(H * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const style = getComputedStyle(scale);
+  const margin = Math.max(20, Math.min(40, W * 0.03));
+  const total = (active ? active.duration : finished ? finished.focusedMs : duration) / 60000;
+  const remaining = view === 'set' ? state.value : view === 'done' ? 0 : left() / 60000;
+  const fitPpm = (W - 2 * margin) / total;
+  const zoom = state.zoom;
+  const ppm = settingPpm() ** (1 - zoom) * fitPpm ** zoom;
+  markerX = lerp(W / 2, margin + remaining * fitPpm, zoom);
+  const zeroX = markerX - remaining * ppm;
+
+  const floor = H - 26, tall = floor - 6;
+  const sinceDone = view === 'done' ? (state.doneAt && !reducedMotion.matches ? (now - state.doneAt) / 1300 : 9) : -1;
+  const front = sinceDone * (W + 300) - 60;
+  const pps = ppm / 60;
+
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = ctx.fillStyle = style.color;
+  const step = TICKS.find((s) => s * pps > 3.5) ?? 3600;
+  const first = Math.max(0, Math.ceil(-zeroX / pps / step) * step);
+  const last = Math.min(MAX_MINUTES * 60, (W - zeroX) / pps);
+  for (let s = first; s <= last; s += step) {
+    const x = zeroX + s * pps;
+    const spacing = coarsest(TICKS, s || 3600) * pps;
+    const beyond = x > zeroX + total * ppm + 1 ? 1 - zoom : 1;
+    const behind = smooth((markerX - x) / 26 + 0.5);
+    let full = behind * (view === 'done' ? 0 : 1);
+    let swell = Math.exp(-(((x - markerX) / 34) ** 2)) * (view === 'run' || view === 'set' ? 0.22 : 0);
+    if (sinceDone >= 0) {
+      full = smooth((front - x) / 120);
+      swell = Math.exp(-(((x - front) / 90) ** 2)) * 0.5;
+    }
+    const size = lerp(0.46, 0.7, clamp01((spacing - 30) / 50));
+    const h = tall * Math.min(1, lerp(0.13, size, full) + swell * lerp(0.4, 1, full));
+    ctx.globalAlpha = clamp01((spacing - 3.5) / 4) * beyond * lerp(0.4, view === 'paused' ? 0.5 : 0.95, full);
+    ctx.beginPath();
+    ctx.moveTo(x, floor);
+    ctx.lineTo(x, floor - h);
+    ctx.stroke();
+  }
+
+  ctx.font = '400 13px Geologica, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  const numberStep = NUMBERS.find((s) => s * pps > 34) ?? 7200;
+  for (let s = Math.ceil(first / numberStep) * numberStep; s <= last; s += numberStep) {
+    const x = zeroX + s * pps;
+    const beyond = x > zeroX + total * ppm + 1 ? 1 - zoom : 1;
+    ctx.globalAlpha = 0.8 * beyond * clamp01((coarsest(NUMBERS, s || 7200) * pps - 34) / 12);
+    ctx.fillText(s / 60, x, H - 4);
+  }
+
+  if (view !== 'done') {
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = style.borderTopColor;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(markerX, floor);
+    ctx.lineTo(markerX, 4);
+    ctx.stroke();
+  }
+}
+
+let lastDraw = 0, changedAt = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (state.tween) {
+    const { from, to, t0, ms } = state.tween;
+    const p = clamp01((now - t0) / ms);
+    const e = 1 - (1 - p) ** 4;
+    state.value = lerp(from.value, to.value, e);
+    state.zoom = lerp(from.zoom, to.zoom, smooth(p));
+    if (p === 1) state.tween = null;
+    if (view === 'set') renderTime();
+    changedAt = now;
+  }
+  if (state.moving) {
+    renderTime();
+    describeScale(Math.round(state.value) * 60000);
+    changedAt = now;
+  }
+  // A 25 minute session moves the marker under 1px a second, so full frame rate is wasted on it.
+  const busy = now - changedAt < 600 || (view === 'run' && active.duration < 180000);
+  if (!busy && now - lastDraw < (view === 'run' ? 100 : 500)) return;
+  if (view === 'run') tick();
+  lastDraw = now;
+  draw(now);
+}
+new MutationObserver(() => (changedAt = performance.now() + 1500)).observe(root, { attributeFilter: ['data-view'] });
+addEventListener('resize', () => (changedAt = performance.now()));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => (themeColor.content = getComputedStyle(root).getPropertyValue('--bg')));
+
+// Sound. Synthesized, so there is no audio file to fetch when the tab is in the background.
+
+let audio;
+const soundReady = () => audio?.state === 'running';
+
+function unlockSound() {
+  if (!audio) {
+    audio = new AudioContext();
+    audio.onstatechange = () => view === 'run' && showStatus();
+  }
+  if (audio.state !== 'running') audio.resume();
+}
+// On release, not on press: the status line changes, and nothing may move under a press.
+addEventListener('pointerup', unlockSound);
+addEventListener('keydown', unlockSound);
+
+function chime() {
+  if (!audio) return;
+  const strike = (at, pitch) => {
+    for (const [ratio, gain, decay] of [[1, 0.3, 2.4], [2, 0.1, 1.5], [2.99, 0.06, 0.8], [5.4, 0.02, 0.3]]) {
+      const osc = audio.createOscillator(), amp = audio.createGain();
+      osc.frequency.value = pitch * ratio;
+      amp.gain.setValueAtTime(0, at);
+      amp.gain.linearRampToValueAtTime(gain, at + 0.006);
+      amp.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+      osc.connect(amp).connect(audio.destination);
+      osc.start(at);
+      osc.stop(at + decay);
+    }
+  };
+  const t = audio.currentTime + 0.05;
+  [0, 1.5, 3].forEach((d) => {
+    strike(t + d, 587.33);
+    strike(t + d + 0.22, 880);
+  });
+}
+
+// Phones suspend a locked page, which would silence the end sound, so keep the screen on while running.
+let lock;
+async function keepAwake() {
+  const want = view === 'run' && !document.hidden;
+  if (!want) {
+    lock?.release();
+    lock = null;
+  } else if (!lock || lock.released) {
+    // Refused in low power mode. The timer is still correct without it.
+    lock = await navigator.wakeLock?.request('screen').catch(() => null);
+    if (view !== 'run') lock?.release();
+  }
+}
+
+// Notes
+
+let noteTimer;
+$('note-form').onsubmit = (e) => {
+  e.preventDefault();
+  const text = note.value.trim();
+  if (!text) return;
+  const at = Date.now();
+  if (!save('notes', [...loadNotes(), { at, text }])) return say(STORAGE_ERROR);
+  note.value = '';
+  note.placeholder = `Saved at ${timeOfDay(at)}`;
+  announce('Note saved');
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => (note.placeholder = 'Jot a quick note'), 2500);
+};
+
+// Days and export
+
+const days = () => groupByDay(loadSessions(), loadNotes());
+
+function exportDay(day, button) {
+  const url = URL.createObjectURL(new Blob([toMarkdown(day)], { type: 'text/markdown' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `focus-${day.key}.md`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  const name = (button.dataset.name ??= button.textContent);
+  button.textContent = 'Exported';
+  setTimeout(() => (button.textContent = name), 1800);
+}
+
+$('export-today').onclick = (e) => {
+  const today = days().find((d) => d.key === dayKey(Date.now()));
+  if (today) exportDay(today, e.currentTarget);
+  else say('Nothing to export yet. Finish a session or save a note first.');
+};
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function dayName(key) {
+  const now = new Date();
+  if (key === dayKey(now)) return 'Today';
+  if (key === dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'Yesterday';
+  const [y, m, d] = key.split('-').map(Number);
+  const year = y === now.getFullYear() ? undefined : 'numeric';
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year });
+}
+
+$('open-sessions').onclick = () => {
+  const list = days();
+  $('days').replaceChildren(
+    ...(list.length ? list.map(renderDay) : [el('p', 'Nothing here yet. Sessions are saved when the timer reaches zero.')]),
+  );
+  sheet.showModal();
+};
+
+function renderDay(day) {
+  const section = el('section', undefined, 'day'), head = el('div', undefined, 'day-head'), list = el('ul');
+  const button = el('button', 'Export .md');
+  button.type = 'button';
+  button.setAttribute('aria-label', `Export ${dayName(day.key)} as Markdown`);
+  button.onclick = () => exportDay(day, button);
+  head.append(el('h3', dayName(day.key)), button);
+  for (const s of day.sessions) {
+    const row = el('li');
+    row.append(el('span', `${timeOfDay(s.start)} to ${timeOfDay(s.end)}`), el('span', s.label), el('span', `${minutes(s.focusedMs)} min`));
+    list.append(row);
+  }
+  for (const n of day.notes) {
+    const row = el('li', undefined, 'note');
+    row.append(el('span', timeOfDay(n.at)), el('span', n.text));
+    list.append(row);
+  }
+  section.append(head, list);
+  return section;
+}
+
+$('close-sessions').onclick = () => sheet.close();
+sheet.onclick = (e) => e.target === sheet && e.clientX < sheet.getBoundingClientRect().left + 1 && sheet.close();
+
+// Start up
+
+describeScale(duration);
+if (active) {
+  label.value = active.label ?? '';
+  state.zoom = 1;
+  if (active.endsAt && left() <= 0) finish({ restored: true });
+  else setView(active.endsAt ? 'run' : 'paused', { animate: false });
+} else {
+  tween({ value: duration / 60000 }, 1400);
+  setView('set', { animate: false });
+}
+document.fonts.ready.then(() => (changedAt = performance.now()));
+requestAnimationFrame(frame);
