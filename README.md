@@ -7,7 +7,7 @@ A focus timer that needs no account. Set any time, work, and export the day as M
 ![One Sitting running a 25 minute session](preview.png)
 
 - Drag the scale or type a time: `25`, `1:30`, `1:30:00`.
-- Finished sessions are saved with date, start, end and focused minutes. Cancelled ones are not.
+- Sessions are saved with date, start, end and focused minutes. Cancelled ones are saved too, marked as cancelled.
 - Export today in one click, or any earlier day from Sessions.
 
 ## Privacy

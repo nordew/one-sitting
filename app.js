@@ -49,7 +49,7 @@ const loadActive = () => load('active', null, isActive);
 
 let view = 'set';
 let duration = load('duration', 25 * 60000, (d) => isTime(d) && d >= 1000);
-let active = loadActive(); // { id, start, duration, label, endsAt } or, while paused, { ..., endsAt: null, left }
+let active = loadActive(); // { id, start, duration, label, endsAt } or, while paused, { ..., endsAt: null, left, pausedAt }
 let finished = null;
 
 const left = () => (active.endsAt ? Math.max(0, active.endsAt - Date.now()) : active.left);
@@ -102,7 +102,7 @@ function start() {
 }
 
 function pause() {
-  active = { ...active, left: left(), endsAt: null };
+  active = { ...active, left: left(), endsAt: null, pausedAt: Date.now() };
   save('active', active);
   setView('paused', { animate: false });
 }
@@ -140,7 +140,17 @@ function showFinished(restored) {
 
 // Replaces by id, so two open tabs finishing the same session store it once.
 function saveFinished() {
-  save('sessions', [...loadSessions().filter((s) => s.id !== finished.id), finished]);
+  return save('sessions', [...loadSessions().filter((s) => s.id !== finished.id), finished]);
+}
+
+function cancelSession() {
+  if (syncTabs()) return;
+  if (active.endsAt && left() <= 0) return finish();
+  // A session cancelled while paused ended when the pause began.
+  const end = active.endsAt ? Date.now() : active.pausedAt ?? Date.now();
+  finished = { id: active.id, start: active.start, end, focusedMs: active.duration - left(), label: active.label ?? '', cancelled: true };
+  const focused = minutes(finished.focusedMs);
+  reset(saveFinished() ? `Cancelled. ${focused} min saved.` : STORAGE_ERROR);
 }
 
 // Another tab may have paused, cancelled or finished this session while this one was suspended.
@@ -160,7 +170,7 @@ function syncTabs() {
     return true;
   }
   finished = loadSessions().find((s) => s.id === active.id) ?? null;
-  if (finished) showFinished(false);
+  if (finished && !finished.cancelled) showFinished(false);
   else reset();
   return true;
 }
@@ -178,7 +188,7 @@ worker.onmessage = tick;
 primary.onmousedown = (e) => view === 'set' && e.preventDefault();
 primary.onclick = () => ({ set: start, run: pause, paused: resume, done: reset })[view]();
 cancel.onclick = () => {
-  reset('Cancelled. This session was not saved.');
+  cancelSession();
   primary.focus();
 };
 
@@ -574,7 +584,7 @@ function dayName(key) {
 $('open-sessions').onclick = () => {
   const list = days();
   $('days').replaceChildren(
-    ...(list.length ? list.map(renderDay) : [el('p', 'Nothing here yet. Sessions are saved when the timer reaches zero.')]),
+    ...(list.length ? list.map(renderDay) : [el('p', 'Nothing here yet. Sessions are saved when the timer reaches zero or you cancel.')]),
   );
   sheet.showModal();
 };
@@ -588,7 +598,7 @@ function renderDay(day) {
   head.append(el('h3', dayName(day.key)), button);
   for (const s of day.sessions) {
     const row = el('li');
-    row.append(el('span', `${timeOfDay(s.start)} to ${timeOfDay(s.end)}`), el('span', s.label), el('span', `${minutes(s.focusedMs)} min`));
+    row.append(el('span', `${timeOfDay(s.start)} to ${timeOfDay(s.end)}`), el('span', s.label), el('span', `${minutes(s.focusedMs)} min${s.cancelled ? ', cancelled' : ''}`));
     list.append(row);
   }
   for (const n of day.notes) {

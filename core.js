@@ -50,11 +50,12 @@ export function toMarkdown({ key, sessions, notes }) {
   const out = [`# Focus ${key}`, ''];
   if (sessions.length) {
     const total = minutes(sessions.reduce((sum, s) => sum + s.focusedMs, 0));
-    out.push(`${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}, ${total} focused ${total === 1 ? 'minute' : 'minutes'}`, '');
-    out.push('| Date | Start | End | Minutes | Label |', '| --- | --- | --- | ---: | --- |');
+    const cancelled = sessions.filter((s) => s.cancelled).length;
+    out.push(`${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}${cancelled ? ` (${cancelled} cancelled)` : ''}, ${total} focused ${total === 1 ? 'minute' : 'minutes'}`, '');
+    out.push('| Date | Start | End | Minutes | Status | Label |', '| --- | --- | --- | ---: | --- | --- |');
     for (const s of sessions) {
       const label = s.label.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
-      out.push(`| ${key} | ${timeOfDay(s.start)} | ${timeOfDay(s.end)} | ${minutes(s.focusedMs)} | ${label} |`);
+      out.push(`| ${key} | ${timeOfDay(s.start)} | ${timeOfDay(s.end)} | ${minutes(s.focusedMs)} | ${s.cancelled ? 'Cancelled' : 'Completed'} | ${label} |`);
     }
     out.push('');
   }

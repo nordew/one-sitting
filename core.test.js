@@ -29,17 +29,19 @@ test('markdown export', () => {
     [
       { start: at(14, 0), end: at(14, 32), focusedMs: 25 * 60000, label: 'a | b' },
       { start: at(9, 5), end: at(9, 55), focusedMs: 50 * 60000, label: '' },
+      { start: at(16, 0), end: at(16, 10), focusedMs: 10 * 60000, label: 'c', cancelled: true },
     ],
     [{ at: at(9, 30), text: 'call back' }],
   );
   assert.equal(toMarkdown(day), `# Focus 2026-12-16
 
-2 sessions, 75 focused minutes
+3 sessions (1 cancelled), 85 focused minutes
 
-| Date | Start | End | Minutes | Label |
-| --- | --- | --- | ---: | --- |
-| 2026-12-16 | 09:05 | 09:55 | 50 |  |
-| 2026-12-16 | 14:00 | 14:32 | 25 | a \\| b |
+| Date | Start | End | Minutes | Status | Label |
+| --- | --- | --- | ---: | --- | --- |
+| 2026-12-16 | 09:05 | 09:55 | 50 | Completed |  |
+| 2026-12-16 | 14:00 | 14:32 | 25 | Completed | a \\| b |
+| 2026-12-16 | 16:00 | 16:10 | 10 | Cancelled | c |
 
 ## Notes
 
