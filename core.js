@@ -58,6 +58,16 @@ export function toMarkdown({ key, sessions, notes }) {
       out.push(`| ${key} | ${timeOfDay(s.start)} | ${timeOfDay(s.end)} | ${minutes(s.focusedMs)} | ${s.cancelled ? 'Cancelled' : 'Completed'} | ${label} |`);
     }
     out.push('');
+    const wrapUps = sessions.filter((s) => s.outcome || s.nextStep);
+    if (wrapUps.length) {
+      out.push('## Wrap-ups', '');
+      for (const s of wrapUps) {
+        out.push(`- ${timeOfDay(s.start)} ${s.label}`.trimEnd());
+        if (s.outcome) out.push(`  - Outcome: ${s.outcome}`);
+        if (s.nextStep) out.push(`  - Next: ${s.nextStep}`);
+      }
+      out.push('');
+    }
   }
   if (notes.length) {
     out.push('## Notes', '');

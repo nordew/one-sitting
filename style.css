@@ -134,6 +134,15 @@ main {
 }
 #label:focus, #note:focus { outline: 0; border-radius: 0; }
 #label:focus { border-color: currentColor; }
+#context {
+  max-width: min(100% - 2 * var(--gutter), 34rem);
+  max-height: 3em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  text-align: center;
+  color: var(--soft);
+  font-size: .875rem;
+}
 
 #scale {
   display: block;
@@ -169,7 +178,8 @@ main {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 4px 20px;
   min-height: 44px;
   margin-top: 8px;
   padding: 0 var(--gutter);
@@ -206,14 +216,32 @@ dialog[open] { translate: 0 0; }
 dialog::backdrop { background: transparent; }
 dialog :focus-visible { outline-color: currentColor; }
 .sheet-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 32px; }
+.sheet-tools { display: grid; gap: 12px; margin-bottom: 24px; }
+.tool-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.tool-row > button { min-height: 36px; }
+.tool-row > button::after, .day li button::after { content: none; }
+.tool-row label, #sheet-message { font-size: .875rem; }
+.tool-row input[type=checkbox] { vertical-align: middle; }
+#sheet-message:empty, #wrap-up-message:empty { display: none; }
+#wrap-up-form { display: grid; justify-items: start; gap: 16px; }
+#wrap-up-form label { display: grid; width: 100%; gap: 4px; }
+#wrap-up-form input, #obsidian-vault {
+  min-width: 0;
+  min-height: 40px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+}
+#obsidian-vault { flex: 1 1 8rem; }
+#obsidian-vault::placeholder { color: inherit; opacity: .7; }
 h2 { font-size: 1.75rem; font-weight: 500; letter-spacing: -.02em; }
 .day { margin-bottom: 40px; }
 .day-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
 h3 { font-size: 1.0625rem; font-weight: 600; }
 .day ul { list-style: none; padding: 0; }
 .day li { display: grid; grid-template-columns: 7.75rem 1fr auto; gap: 12px; padding: 7px 0; font-feature-settings: 'tnum'; font-size: .9375rem; }
-.day li span { overflow-wrap: anywhere; min-width: 0; }
-.day li :first-child { opacity: .72; }
+.day li > * { overflow-wrap: anywhere; min-width: 0; }
+.day li > :first-child, .session-detail { opacity: .72; }
+.session-detail { margin-top: 4px; }
+.day li button { margin-top: 6px; }
 .day .note span:last-child { grid-column: 2 / -1; }
 
 ::view-transition { pointer-events: none; }
@@ -228,6 +256,7 @@ h3 { font-size: 1.0625rem; font-weight: 600; }
   footer { flex-direction: column-reverse; align-items: stretch; gap: 18px; padding-top: 12px; }
   footer > div { justify-content: space-between; gap: 16px; }
   #note-form { flex: none; }
+  #status { gap: 4px 14px; }
   dialog { inset: auto 0 0; width: 100%; height: 82dvh; border-radius: 24px 24px 0 0; translate: 0 100%; }
   @starting-style { dialog[open] { translate: 0 100%; } }
 }

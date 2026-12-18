@@ -33,6 +33,7 @@
 <main>
   <input id="time" value="25:00" aria-label="Focus time in minutes, or minutes and seconds" autocomplete="off" spellcheck="false" inputmode="numeric" enterkeyhint="done">
   <input id="label" placeholder="What are you working on?" aria-label="Session label, optional" maxlength="120" autocomplete="off" enterkeyhint="go">
+  <p id="context" tabindex="0" hidden></p>
   <canvas id="scale" role="slider" tabindex="0" aria-label="Focus time" aria-valuemin="1" aria-valuemax="999" aria-valuenow="25"></canvas>
   <button id="primary" type="button">Start</button>
   <div id="status">
@@ -40,6 +41,8 @@
     <button id="finish-early" type="button" hidden>Finish early</button>
     <button id="cancel" type="button" hidden>Cancel</button>
     <button id="repeat" type="button" hidden>Repeat</button>
+    <button id="open-wrap-up" type="button" hidden>Wrap up</button>
+    <button id="continue-last" type="button" hidden>Continue last session</button>
   </div>
 </main>
 
@@ -60,7 +63,37 @@
     <h2 id="sessions-title">Sessions</h2>
     <button id="close-sessions" type="button">Close</button>
   </div>
+  <div class="sheet-tools" aria-label="Worklog tools">
+    <div class="tool-row">
+      <button id="copy-week" type="button">Copy this week</button>
+      <button id="save-backup" type="button">Back up</button>
+      <button id="open-backup" type="button">Restore backup</button>
+      <input id="restore-backup" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div class="tool-row">
+      <button id="copy-preset" type="button">Copy timer link</button>
+      <label><input id="share-label" type="checkbox"> Include label</label>
+    </div>
+    <form id="obsidian-form" class="tool-row">
+      <button type="submit" title="Requires Obsidian's Daily notes plugin">Append today to Obsidian</button>
+      <input id="obsidian-vault" type="text" maxlength="200" placeholder="Vault (optional)" aria-label="Obsidian vault, optional">
+    </form>
+    <p id="sheet-message" role="status"></p>
+  </div>
   <div id="days"></div>
+</dialog>
+
+<dialog id="wrap-up" aria-labelledby="wrap-up-title">
+  <div class="sheet-head">
+    <h2 id="wrap-up-title">Wrap up</h2>
+    <button id="close-wrap-up" type="button">Close</button>
+  </div>
+  <form id="wrap-up-form">
+    <label>What got done? <input id="outcome" maxlength="500" autocomplete="off"></label>
+    <label>What's next? <input id="next-step" maxlength="500" autocomplete="off"></label>
+    <button type="submit">Save wrap-up</button>
+    <p id="wrap-up-message" role="status"></p>
+  </form>
 </dialog>
 
 <p id="live" class="sr" role="status"></p>

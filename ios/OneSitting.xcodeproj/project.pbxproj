@@ -1,0 +1,149 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		100000000000000000000001 /* FocusTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000004 /* FocusTimer.swift */; };
+		100000000000000000000002 /* OneSittingApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000005 /* OneSittingApp.swift */; };
+		100000000000000000000003 /* TimerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000006 /* TimerView.swift */; };
+
+		100000000000000000000004 /* FocusTimer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusTimer.swift; sourceTree = "<group>"; };
+		100000000000000000000005 /* OneSittingApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OneSittingApp.swift; sourceTree = "<group>"; };
+		100000000000000000000006 /* TimerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerView.swift; sourceTree = "<group>"; };
+		100000000000000000000007 /* One Sitting.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = "One Sitting.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+
+		100000000000000000000008 = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000009 /* OneSitting */,
+				10000000000000000000000A /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		100000000000000000000009 /* OneSitting */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000004 /* FocusTimer.swift */,
+				100000000000000000000005 /* OneSittingApp.swift */,
+				100000000000000000000006 /* TimerView.swift */,
+			);
+			path = OneSitting;
+			sourceTree = "<group>";
+		};
+		10000000000000000000000A /* Products */ = {
+			isa = PBXGroup;
+			children = (100000000000000000000007 /* One Sitting.app */,);
+			name = Products;
+			sourceTree = "<group>";
+		};
+
+		10000000000000000000000B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000001 /* FocusTimer.swift in Sources */,
+				100000000000000000000002 /* OneSittingApp.swift in Sources */,
+				100000000000000000000003 /* TimerView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		10000000000000000000000C /* OneSitting */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 10000000000000000000000F /* Target configurations */;
+			buildPhases = (10000000000000000000000B /* Sources */,);
+			dependencies = ();
+			name = OneSitting;
+			productName = "One Sitting";
+			productReference = 100000000000000000000007 /* One Sitting.app */;
+			productType = "com.apple.product-type.application";
+		};
+		10000000000000000000000D /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 2610;
+			};
+			buildConfigurationList = 10000000000000000000000E /* Project configurations */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base,);
+			mainGroup = 100000000000000000000008;
+			productRefGroup = 10000000000000000000000A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (10000000000000000000000C /* OneSitting */,);
+		};
+
+		10000000000000000000000E /* Project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (100000000000000000000010 /* Debug */, 100000000000000000000011 /* Release */,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		10000000000000000000000F /* Target configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (100000000000000000000012 /* Debug */, 100000000000000000000013 /* Release */,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		100000000000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		100000000000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		100000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "One Sitting";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nordew.onesitting;
+				PRODUCT_NAME = "One Sitting";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		100000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "One Sitting";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nordew.onesitting;
+				PRODUCT_NAME = "One Sitting";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+	};
+	rootObject = 10000000000000000000000D /* Project object */;
+}

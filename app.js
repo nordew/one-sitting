@@ -1,10 +1,12 @@
 import { MAX_MINUTES, formatClock, parseClock, dayKey, timeOfDay, minutes, groupByDay, toMarkdown } from './core.js';
+import { decodeBackup, encodeBackup, historyChanges, mergeHistory, obsidianLink, overlayHistory, presetLink, readPreset, validSessionId, weeklyMarkdown } from './worklog.js';
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 const time = $('time'), label = $('label'), scale = $('scale'), primary = $('primary');
 const message = $('message'), cancel = $('cancel'), note = $('note'), sheet = $('sessions');
 const finishEarly = $('finish-early'), repeat = $('repeat');
+const context = $('context'), continueLast = $('continue-last'), wrapUp = $('wrap-up');
 const themeColor = document.querySelector('meta[name=theme-color]');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -15,7 +17,8 @@ const KEY = 'one-sitting:';
 const STORAGE_ERROR = 'Not saved. This browser is blocking storage, or it is full.';
 const isTime = Number.isFinite;
 const isList = Array.isArray;
-const isActive = (a) => isTime(a?.id) && isTime(a.start) && isTime(a.duration) && (isTime(a.endsAt) || isTime(a.left));
+const isHistory = (h) => isList(h?.sessions) && isList(h.notes);
+const isActive = (a) => validSessionId(a?.id) && isTime(a.start) && isTime(a.duration) && (isTime(a.endsAt) || isTime(a.left));
 let canStore = true;
 
 function load(name, fallback, valid) {
@@ -42,9 +45,24 @@ function save(name, value) {
   return canStore;
 }
 
-const loadSessions = () => load('sessions', [], isList);
-const loadNotes = () => load('notes', [], isList);
+const legacyHistory = () => ({
+  sessions: load('sessions', [], isList),
+  notes: load('notes', [], isList),
+});
+function loadHistory(legacy = legacyHistory()) {
+  const changes = load('history', null, isHistory);
+  return changes ? overlayHistory(legacy, changes) : { sessions: [...legacy.sessions], notes: [...legacy.notes] };
+}
 const loadActive = () => load('active', null, isActive);
+
+function saveHistory(history, legacy) {
+  // Older tabs can still write legacy entries, and copying them would consume the same storage quota twice.
+  return save('history', historyChanges(legacy, history));
+}
+
+function withHistoryLock(update) {
+  return navigator.locks?.request(KEY + 'history', update) ?? update();
+}
 
 // State. A running session is stored as the moment it ends, so a reload or a sleeping tab cannot make it drift.
 
@@ -52,6 +70,9 @@ let view = 'set';
 let duration = load('duration', 25 * 60000, (d) => isTime(d) && d >= 1000);
 let active = loadActive(); // { id, start, duration, label, endsAt } or, while paused, { ..., endsAt: null, left, pausedAt }
 let finished = null;
+let finishing = false;
+let preset = readPreset(new URL(location.href));
+let lastSession = null;
 
 const left = (now = Date.now()) => (active.endsAt ? Math.max(0, active.endsAt - now) : active.left);
 
@@ -69,7 +90,9 @@ function setView(next, { animate = true, notice } = {}) {
     scale.setAttribute('aria-disabled', !setting);
     primary.textContent = { set: 'Start', run: 'Pause', paused: 'Resume', done: 'Set another' }[view];
     finishEarly.hidden = cancel.hidden = view !== 'run' && view !== 'paused';
-    repeat.hidden = view !== 'done';
+    repeat.hidden = $('open-wrap-up').hidden = view !== 'done';
+    renderContext();
+    if (sheet.open) renderHistory();
     themeColor.content = getComputedStyle(root).getPropertyValue('--bg');
     renderTime();
     if (notice) say(notice);
@@ -91,13 +114,15 @@ function wipe(paint, from) {
   }, () => {}); // Rejects when another change interrupts this one. The paint still happened.
 }
 
-function start() {
+function start(startedWith = '') {
+  if (view === 'set' && syncTabs()) return;
   if (!commitTime()) return;
   time.blur();
   settle();
   const now = Date.now();
+  preset = null;
   finished = null;
-  active = { id: now, start: now, duration, label: label.value.trim(), endsAt: now + duration };
+  active = { id: crypto.randomUUID?.() ?? now, start: now, duration, label: label.value.trim(), endsAt: now + duration, startedWith };
   const notice = save('active', active) ? undefined : STORAGE_ERROR;
   tween({ zoom: 1, value: duration / 60000 }, 1100);
   setView('run', { notice });
@@ -105,7 +130,10 @@ function start() {
 }
 
 function pause() {
-  active = { ...active, left: left(), endsAt: null, pausedAt: Date.now() };
+  const now = Date.now();
+  const remaining = left(now);
+  if (!remaining) return finish();
+  active = { ...active, left: remaining, endsAt: null, pausedAt: now };
   save('active', active);
   setView('paused', { animate: false });
 }
@@ -126,16 +154,25 @@ function reset(notice) {
   setView('set', { notice });
 }
 
-function finish({ restored = false, end = active.endsAt, focusedMs = active.duration, cancelled = false } = {}) {
-  finished = { id: active.id, start: active.start, end, duration: active.duration, focusedMs, label: active.label ?? '' };
-  if (cancelled) finished.cancelled = true;
-  const saved = saveFinished();
-  if (cancelled) {
-    reset(saved ? `Cancelled. ${minutes(focusedMs)} min saved.` : STORAGE_ERROR);
-    return;
+async function finish({ restored = false, end = active.endsAt, focusedMs = active.duration, cancelled = false } = {}) {
+  if (finishing) return;
+  finishing = true;
+  try {
+    await withHistoryLock(() => {
+      if (!active || syncTabs()) return;
+      finished = { id: active.id, start: active.start, end, duration: active.duration, focusedMs, label: active.label ?? '' };
+      if (active.startedWith) finished.startedWith = active.startedWith;
+      if (cancelled) finished.cancelled = true;
+      const saved = saveSession(finished);
+      if (cancelled) reset(saved ? `Cancelled. ${minutes(focusedMs)} min saved.` : STORAGE_ERROR);
+      else {
+        if (saved) save('active', null);
+        showFinished(restored);
+      }
+    });
+  } finally {
+    finishing = false;
   }
-  if (saved) save('active', null);
-  showFinished(restored);
 }
 
 function showFinished(restored) {
@@ -146,13 +183,18 @@ function showFinished(restored) {
   announce(canStore ? `Done. ${minutes(finished.focusedMs)} minutes saved.` : `Done. ${STORAGE_ERROR}`);
 }
 
-// Replaces by id, so two open tabs finishing the same session store it once.
-function saveFinished() {
-  return save('sessions', [...loadSessions().filter((s) => s.id !== finished.id), finished]);
+function saveSession(entry, changes) {
+  const legacy = legacyHistory();
+  const history = loadHistory(legacy);
+  const index = history.sessions.findIndex((s) => s.id === entry.id);
+  if (index === -1) history.sessions.push({ ...entry, ...changes });
+  else if (changes) history.sessions[index] = { ...history.sessions[index], ...changes };
+  else return true;
+  return saveHistory(history, legacy);
 }
 
 function endSession(cancelled) {
-  if ((view !== 'run' && view !== 'paused') || syncTabs()) return;
+  if (finishing || (view !== 'run' && view !== 'paused') || syncTabs()) return;
   const now = Date.now();
   const remaining = left(now);
   if (active.endsAt && remaining === 0) return finish();
@@ -177,7 +219,7 @@ function syncTabs() {
     setView(stored.endsAt ? 'run' : 'paused');
     return true;
   }
-  finished = loadSessions().find((s) => s.id === active.id) ?? null;
+  finished = loadHistory().sessions.find((s) => s.id === active.id) ?? null;
   if (finished && !finished.cancelled) {
     finished.duration ??= active.duration;
     showFinished(false);
@@ -186,7 +228,7 @@ function syncTabs() {
 }
 
 function tick() {
-  if (view !== 'run') return;
+  if (view !== 'run' || finishing) return;
   if (left() > 0) renderTime();
   else if (!syncTabs()) finish();
 }
@@ -196,7 +238,9 @@ worker.onmessage = tick;
 
 // Keeps focus in the time field, so a mistyped time stops Start instead of being dropped on blur.
 primary.onmousedown = (e) => view === 'set' && e.preventDefault();
-primary.onclick = () => ({ set: start, run: pause, paused: resume, done: reset })[view]();
+primary.onclick = () => {
+  if (!finishing) ({ set: start, run: pause, paused: resume, done: reset })[view]();
+};
 cancel.onclick = () => {
   endSession(true);
   primary.focus();
@@ -205,20 +249,66 @@ finishEarly.onclick = () => {
   endSession(false);
   primary.focus();
 };
-repeat.onclick = () => {
+repeat.onclick = async () => {
   if (view !== 'done' || syncTabs()) return;
-  if (!canStore && !saveFinished()) return say(STORAGE_ERROR);
+  const session = finished;
+  if (!canStore && !await withHistoryLock(() => saveSession(session))) return say(STORAGE_ERROR);
+  if (finished?.id !== session.id) return;
   label.value = finished.label;
   setDuration(finished.duration);
   start();
   primary.focus();
 };
 
-label.oninput = () => {
+function renderContext() {
+  lastSession = null;
+  if (view === 'set' && !preset) {
+    const latest = loadHistory().sessions.reduce((last, s) => (
+      !s.cancelled && (!last || s.end > last.end) ? s : last
+    ), null);
+    if (latest?.nextStep) lastSession = latest;
+  }
+  if (view === 'done') {
+    const latest = loadHistory().sessions.find((s) => s.id === finished.id) ?? finished;
+    if (latest.nextStep) lastSession = latest;
+  }
+  continueLast.hidden = !lastSession;
+  continueLast.textContent = view === 'done' ? 'Continue' : 'Continue last session';
+  const work = lastSession ?? active;
+  const next = lastSession ? work.nextStep : work?.startedWith;
+  context.textContent = next ? `${lastSession && work.label ? `${work.label} / ` : ''}Next: ${next}` : '';
+  context.hidden = !next;
+}
+
+async function continueSession(session) {
+  if (view !== 'set' && view !== 'done') return;
+  if (syncTabs()) return;
+  if (view === 'done' && !canStore) {
+    const previous = finished;
+    if (!await withHistoryLock(() => saveSession(previous))) return say(STORAGE_ERROR);
+    if (finished?.id !== previous.id) return;
+  }
+  sheet.close();
+  label.value = session.label;
+  delete time.dataset.editing;
+  settle();
+  setDuration(session.duration ?? duration);
+  start(session.nextStep);
+  primary.focus();
+}
+
+continueLast.onclick = () => {
+  if (lastSession) continueSession(lastSession);
+};
+
+label.oninput = async () => {
   if (active) save('active', (active = { ...active, label: label.value.trim() }));
   if (finished) {
-    finished.label = label.value.trim();
-    saveFinished();
+    const session = finished;
+    const value = label.value.trim();
+    session.label = value;
+    if (!await withHistoryLock(() => saveSession(session, { label: value }))) say(STORAGE_ERROR);
+    else if (view === 'done' && finished?.id === session.id) renderContext();
   }
 };
 label.onkeydown = (e) => {
@@ -227,7 +317,13 @@ label.onkeydown = (e) => {
   if (view === 'set') start();
 };
 
-addEventListener('storage', (e) => e.key === KEY + 'active' && syncTabs());
+addEventListener('storage', (e) => {
+  if (e.key === KEY + 'active') syncTabs();
+  if (['history', 'sessions', 'notes'].some((key) => e.key === KEY + key)) {
+    if (view === 'set' || view === 'done') renderContext();
+    if (sheet.open) renderHistory();
+  }
+});
 addEventListener('pageshow', (e) => e.persisted && syncTabs());
 
 document.addEventListener('visibilitychange', () => {
@@ -552,13 +648,26 @@ async function keepAwake() {
 // Notes
 
 let noteTimer;
-$('note-form').onsubmit = (e) => {
+let savingNote = false;
+$('note-form').onsubmit = async (e) => {
   e.preventDefault();
+  if (savingNote) return;
   const text = note.value.trim();
   if (!text) return;
   const at = Date.now();
-  if (!save('notes', [...loadNotes(), { at, text }])) return say(STORAGE_ERROR);
-  note.value = '';
+  savingNote = true;
+  try {
+    const saved = await withHistoryLock(() => {
+      const legacy = legacyHistory();
+      const history = loadHistory(legacy);
+      history.notes.push({ at, text });
+      return saveHistory(history, legacy);
+    });
+    if (!saved) return say(STORAGE_ERROR);
+  } finally {
+    savingNote = false;
+  }
+  if (note.value.trim() === text) note.value = '';
   note.placeholder = `Saved at ${timeOfDay(at)}`;
   announce('Note saved');
   clearTimeout(noteTimer);
@@ -567,15 +676,22 @@ $('note-form').onsubmit = (e) => {
 
 // Days and export
 
-const days = () => groupByDay(loadSessions(), loadNotes());
+function days() {
+  const { sessions, notes } = loadHistory();
+  return groupByDay(sessions, notes);
+}
 
-function exportDay(day, button) {
-  const url = URL.createObjectURL(new Blob([toMarkdown(day)], { type: 'text/markdown' }));
+function download(text, type, filename) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `focus-${day.key}.md`;
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function exportDay(day, button) {
+  download(toMarkdown(day), 'text/markdown', `focus-${day.key}.md`);
   const name = (button.dataset.name ??= button.textContent);
   button.textContent = 'Exported';
   setTimeout(() => (button.textContent = name), 1800);
@@ -597,6 +713,129 @@ $('copy-today').onclick = withToday(async (day) => {
   }
 });
 
+const sheetMessage = $('sheet-message');
+async function copyFromSheet(text, success) {
+  try {
+    await navigator.clipboard.writeText(text);
+    sheetMessage.textContent = success;
+  } catch {
+    sheetMessage.textContent = 'Could not access the clipboard.';
+  }
+}
+
+$('copy-week').onclick = () => {
+  const report = weeklyMarkdown(loadHistory().sessions);
+  if (report) copyFromSheet(report, 'Copied this week as Markdown.');
+  else sheetMessage.textContent = 'No sessions this week.';
+};
+
+$('save-backup').onclick = () => {
+  download(encodeBackup(loadHistory()), 'application/json', `one-sitting-${dayKey(Date.now())}.json`);
+};
+
+const restoreInput = $('restore-backup');
+$('open-backup').onclick = () => restoreInput.click();
+restoreInput.onchange = async () => {
+  const file = restoreInput.files[0];
+  restoreInput.value = '';
+  if (!file) return;
+  let incoming;
+  try {
+    incoming = decodeBackup(await file.text());
+  } catch {
+    sheetMessage.textContent = 'Could not read this One Sitting backup.';
+    return;
+  }
+  await withHistoryLock(() => {
+    const legacy = legacyHistory();
+    const current = loadHistory(legacy);
+    const merged = mergeHistory(current, incoming);
+    const added = merged.sessions.length + merged.notes.length - current.sessions.length - current.notes.length;
+    const updated = current.sessions.filter((session, i) => merged.sessions[i] !== session).length;
+    const count = added + updated;
+    if (!count) {
+      sheetMessage.textContent = 'No new sessions or notes found.';
+      return;
+    }
+    if (!saveHistory(merged, legacy)) {
+      sheetMessage.textContent = STORAGE_ERROR;
+      return;
+    }
+    renderHistory();
+    if (view === 'set' || view === 'done') renderContext();
+    sheetMessage.textContent = `Restored ${count} ${count === 1 ? 'entry' : 'entries'}.`;
+  });
+};
+
+$('copy-preset').onclick = () => {
+  const shareLabel = $('share-label').checked ? label.value.trim() : '';
+  const link = presetLink(new URL(location.href), active?.duration ?? finished?.duration ?? duration, shareLabel);
+  copyFromSheet(link, 'Copied timer link.');
+};
+
+const vaultInput = $('obsidian-vault');
+vaultInput.value = load('obsidian-vault', '', (value) => typeof value === 'string');
+$('obsidian-form').onsubmit = async (event) => {
+  event.preventDefault();
+  const today = days().find((d) => d.key === dayKey(Date.now()));
+  if (!today) {
+    sheetMessage.textContent = 'Nothing to append today.';
+    return;
+  }
+  const vault = vaultInput.value.trim();
+  save('obsidian-vault', vault);
+  const markdown = toMarkdown(today);
+  let link = obsidianLink(markdown, vault);
+  if (link.length > 8000) {
+    try {
+      await navigator.clipboard.writeText(markdown);
+    } catch {
+      sheetMessage.textContent = 'Could not copy this worklog. Use Export today to download it.';
+      return;
+    }
+    link = obsidianLink(markdown, vault, { clipboard: true });
+  }
+  location.href = link;
+};
+
+const outcome = $('outcome'), nextStep = $('next-step'), wrapUpMessage = $('wrap-up-message');
+let wrapUpSession = null;
+
+$('open-wrap-up').onclick = () => {
+  if (view !== 'done') return;
+  wrapUpSession = loadHistory().sessions.find((s) => s.id === finished.id) ?? finished;
+  outcome.value = wrapUpSession.outcome ?? '';
+  nextStep.value = wrapUpSession.nextStep ?? '';
+  wrapUpMessage.textContent = '';
+  wrapUp.showModal();
+};
+
+$('close-wrap-up').onclick = () => wrapUp.close();
+$('wrap-up-form').onsubmit = async (event) => {
+  event.preventDefault();
+  if (!wrapUpSession) return;
+  const session = wrapUpSession;
+  const fields = {
+    outcome: outcome.value.trim(),
+    nextStep: nextStep.value.trim(),
+  };
+  const changes = Object.fromEntries(Object.entries(fields).filter(([key, value]) => (session[key] ?? '') !== value));
+  const saved = await withHistoryLock(() => {
+    if (!saveSession(session, Object.keys(changes).length ? changes : undefined)) return false;
+    if (loadActive()?.id === session.id) save('active', null);
+    return true;
+  });
+  if (!saved) {
+    wrapUpMessage.textContent = STORAGE_ERROR;
+    return;
+  }
+  if (wrapUpSession === session) {
+    wrapUp.close();
+    say('Wrap-up saved.');
+  }
+  if (view === 'done' && finished?.id === session.id) renderContext();
+};
+
 function el(tag, text, className) {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -613,11 +852,17 @@ function dayName(key) {
   return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year });
 }
 
-$('open-sessions').onclick = () => {
+function renderHistory() {
   const list = days();
   $('days').replaceChildren(
     ...(list.length ? list.map(renderDay) : [el('p', 'Nothing here yet. Sessions are saved when the timer reaches zero or you cancel.')]),
   );
+}
+
+$('open-sessions').onclick = () => {
+  sheetMessage.textContent = '';
+  $('share-label').checked = false;
+  renderHistory();
   sheet.showModal();
 };
 
@@ -630,7 +875,19 @@ function renderDay(day) {
   head.append(el('h3', dayName(day.key)), button);
   for (const s of day.sessions) {
     const row = el('li');
-    row.append(el('span', `${timeOfDay(s.start)} to ${timeOfDay(s.end)}`), el('span', s.label), el('span', `${minutes(s.focusedMs)} min${s.cancelled ? ', cancelled' : ''}`));
+    const title = el('div', s.label);
+    if (s.outcome) title.append(el('p', `Outcome: ${s.outcome}`, 'session-detail'));
+    if (s.nextStep) {
+      title.append(el('p', `Next: ${s.nextStep}`, 'session-detail'));
+      if (view === 'set' || view === 'done') {
+        const next = el('button', 'Continue');
+        next.type = 'button';
+        next.setAttribute('aria-label', s.label ? `Continue ${s.label}` : 'Continue this session');
+        next.onclick = () => continueSession(s);
+        title.append(next);
+      }
+    }
+    row.append(el('span', `${timeOfDay(s.start)} to ${timeOfDay(s.end)}`), title, el('span', `${minutes(s.focusedMs)} min${s.cancelled ? ', cancelled' : ''}`));
     list.append(row);
   }
   for (const n of day.notes) {
@@ -647,13 +904,36 @@ sheet.onclick = (e) => e.target === sheet && e.clientX < sheet.getBoundingClient
 
 // Start up
 
-describeScale(duration);
+function applyPreset() {
+  if (!preset) return;
+  duration = preset.duration;
+  label.value = preset.label;
+  describeScale(duration);
+  tween({ value: duration / 60000 }, 600);
+}
+
+addEventListener('hashchange', () => {
+  if (view !== 'set') return;
+  preset = readPreset(new URL(location.href));
+  if (preset) {
+    settle();
+    delete time.dataset.editing;
+    applyPreset();
+    renderTime();
+  }
+  renderContext();
+});
+
 if (active) {
+  preset = null;
+  describeScale(duration);
   label.value = active.label ?? '';
   state.zoom = 1;
   if (active.endsAt && left() <= 0) finish({ restored: true });
   else setView(active.endsAt ? 'run' : 'paused', { animate: false });
 } else {
+  applyPreset();
+  describeScale(duration);
   tween({ value: duration / 60000 }, 1400);
   setView('set', { animate: false });
 }
