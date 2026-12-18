@@ -35,7 +35,12 @@
   <input id="label" placeholder="What are you working on?" aria-label="Session label, optional" maxlength="120" autocomplete="off" enterkeyhint="go">
   <canvas id="scale" role="slider" tabindex="0" aria-label="Focus time" aria-valuemin="1" aria-valuemax="999" aria-valuenow="25"></canvas>
   <button id="primary" type="button">Start</button>
-  <div id="status"><span id="message"></span><button id="cancel" type="button" hidden>Cancel</button></div>
+  <div id="status">
+    <span id="message"></span>
+    <button id="finish-early" type="button" hidden>Finish early</button>
+    <button id="cancel" type="button" hidden>Cancel</button>
+    <button id="repeat" type="button" hidden>Repeat</button>
+  </div>
 </main>
 
 <footer>
@@ -45,6 +50,7 @@
   </form>
   <div>
     <button id="open-sessions" type="button">Sessions</button>
+    <button id="copy-today" type="button" aria-label="Copy today's Markdown">Copy today</button>
     <button id="export-today" type="button">Export today</button>
   </div>
 </footer>

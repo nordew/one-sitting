@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 const time = $('time'), label = $('label'), scale = $('scale'), primary = $('primary');
 const message = $('message'), cancel = $('cancel'), note = $('note'), sheet = $('sessions');
+const finishEarly = $('finish-early'), repeat = $('repeat');
 const themeColor = document.querySelector('meta[name=theme-color]');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -52,7 +53,7 @@ let duration = load('duration', 25 * 60000, (d) => isTime(d) && d >= 1000);
 let active = loadActive(); // { id, start, duration, label, endsAt } or, while paused, { ..., endsAt: null, left, pausedAt }
 let finished = null;
 
-const left = () => (active.endsAt ? Math.max(0, active.endsAt - Date.now()) : active.left);
+const left = (now = Date.now()) => (active.endsAt ? Math.max(0, active.endsAt - now) : active.left);
 
 function setView(next, { animate = true, notice } = {}) {
   const from = markerShare();
@@ -67,7 +68,8 @@ function setView(next, { animate = true, notice } = {}) {
     time.tabIndex = scale.tabIndex = setting ? 0 : -1;
     scale.setAttribute('aria-disabled', !setting);
     primary.textContent = { set: 'Start', run: 'Pause', paused: 'Resume', done: 'Set another' }[view];
-    cancel.hidden = view !== 'run' && view !== 'paused';
+    finishEarly.hidden = cancel.hidden = view !== 'run' && view !== 'paused';
+    repeat.hidden = view !== 'done';
     themeColor.content = getComputedStyle(root).getPropertyValue('--bg');
     renderTime();
     if (notice) say(notice);
@@ -94,6 +96,7 @@ function start() {
   time.blur();
   settle();
   const now = Date.now();
+  finished = null;
   active = { id: now, start: now, duration, label: label.value.trim(), endsAt: now + duration };
   const notice = save('active', active) ? undefined : STORAGE_ERROR;
   tween({ zoom: 1, value: duration / 60000 }, 1100);
@@ -123,10 +126,15 @@ function reset(notice) {
   setView('set', { notice });
 }
 
-function finish({ restored = false } = {}) {
-  finished = { id: active.id, start: active.start, end: active.endsAt, focusedMs: active.duration, label: active.label ?? '' };
-  saveFinished();
-  if (canStore) save('active', null);
+function finish({ restored = false, end = active.endsAt, focusedMs = active.duration, cancelled = false } = {}) {
+  finished = { id: active.id, start: active.start, end, duration: active.duration, focusedMs, label: active.label ?? '' };
+  if (cancelled) finished.cancelled = true;
+  const saved = saveFinished();
+  if (cancelled) {
+    reset(saved ? `Cancelled. ${minutes(focusedMs)} min saved.` : STORAGE_ERROR);
+    return;
+  }
+  if (saved) save('active', null);
   showFinished(restored);
 }
 
@@ -143,14 +151,14 @@ function saveFinished() {
   return save('sessions', [...loadSessions().filter((s) => s.id !== finished.id), finished]);
 }
 
-function cancelSession() {
-  if (syncTabs()) return;
-  if (active.endsAt && left() <= 0) return finish();
-  // A session cancelled while paused ended when the pause began.
-  const end = active.endsAt ? Date.now() : active.pausedAt ?? Date.now();
-  finished = { id: active.id, start: active.start, end, focusedMs: active.duration - left(), label: active.label ?? '', cancelled: true };
-  const focused = minutes(finished.focusedMs);
-  reset(saveFinished() ? `Cancelled. ${focused} min saved.` : STORAGE_ERROR);
+function endSession(cancelled) {
+  if ((view !== 'run' && view !== 'paused') || syncTabs()) return;
+  const now = Date.now();
+  const remaining = left(now);
+  if (active.endsAt && remaining === 0) return finish();
+  const end = active.endsAt ? now : active.pausedAt ?? now;
+  const focusedMs = Math.max(0, active.duration - remaining);
+  finish({ end, focusedMs, cancelled });
 }
 
 // Another tab may have paused, cancelled or finished this session while this one was suspended.
@@ -170,8 +178,10 @@ function syncTabs() {
     return true;
   }
   finished = loadSessions().find((s) => s.id === active.id) ?? null;
-  if (finished && !finished.cancelled) showFinished(false);
-  else reset();
+  if (finished && !finished.cancelled) {
+    finished.duration ??= active.duration;
+    showFinished(false);
+  } else reset();
   return true;
 }
 
@@ -188,7 +198,19 @@ worker.onmessage = tick;
 primary.onmousedown = (e) => view === 'set' && e.preventDefault();
 primary.onclick = () => ({ set: start, run: pause, paused: resume, done: reset })[view]();
 cancel.onclick = () => {
-  cancelSession();
+  endSession(true);
+  primary.focus();
+};
+finishEarly.onclick = () => {
+  endSession(false);
+  primary.focus();
+};
+repeat.onclick = () => {
+  if (view !== 'done' || syncTabs()) return;
+  if (!canStore && !saveFinished()) return say(STORAGE_ERROR);
+  label.value = finished.label;
+  setDuration(finished.duration);
+  start();
   primary.focus();
 };
 
@@ -387,7 +409,7 @@ function draw(now) {
 
   const style = getComputedStyle(scale);
   const margin = Math.max(20, Math.min(40, W * 0.03));
-  const total = (active ? active.duration : finished ? finished.focusedMs : duration) / 60000;
+  const total = (active?.duration ?? finished?.duration ?? duration) / 60000;
   const remaining = view === 'set' ? state.value : view === 'done' ? 0 : left() / 60000;
   const fitPpm = (W - 2 * margin) / total;
   const zoom = state.zoom;
@@ -559,11 +581,21 @@ function exportDay(day, button) {
   setTimeout(() => (button.textContent = name), 1800);
 }
 
-$('export-today').onclick = (e) => {
+const withToday = (action) => (e) => {
   const today = days().find((d) => d.key === dayKey(Date.now()));
-  if (today) exportDay(today, e.currentTarget);
+  if (today) action(today, e.currentTarget);
   else say('Nothing to export yet. Finish a session or save a note first.');
 };
+
+$('export-today').onclick = withToday(exportDay);
+$('copy-today').onclick = withToday(async (day) => {
+  try {
+    await navigator.clipboard.writeText(toMarkdown(day));
+    say('Copied today as Markdown.');
+  } catch {
+    say('Could not copy. Use Export today to download.');
+  }
+});
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
