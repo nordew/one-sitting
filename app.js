@@ -77,7 +77,6 @@ let lastSession = null;
 const left = (now = Date.now()) => (active.endsAt ? Math.max(0, active.endsAt - now) : active.left);
 
 function setView(next, { animate = true, notice } = {}) {
-  const from = markerShare();
   view = next;
   worker.postMessage(next === 'run');
   keepAwake();
@@ -88,7 +87,7 @@ function setView(next, { animate = true, notice } = {}) {
     time.readOnly = !setting;
     time.tabIndex = scale.tabIndex = setting ? 0 : -1;
     scale.setAttribute('aria-disabled', !setting);
-    primary.textContent = { set: 'Start', run: 'Pause', paused: 'Resume', done: 'Set another' }[view];
+    $('action').textContent = { set: 'Start', run: 'Pause', paused: 'Resume', done: 'Set another' }[view];
     finishEarly.hidden = cancel.hidden = view !== 'run' && view !== 'paused';
     repeat.hidden = $('open-wrap-up').hidden = view !== 'done';
     renderContext();
@@ -99,19 +98,8 @@ function setView(next, { animate = true, notice } = {}) {
     else showStatus();
     draw(performance.now());
   };
-  if (animate && document.startViewTransition && !document.hidden && !reducedMotion.matches) wipe(paint, from);
+  if (animate && document.startViewTransition && !document.hidden && !reducedMotion.matches) document.startViewTransition(paint);
   else paint();
-}
-
-// The new color spreads from the marker across the page, and text changes color exactly at its edge.
-function wipe(paint, from) {
-  const transition = document.startViewTransition(paint);
-  transition.ready.then(() => {
-    root.animate(
-      { clipPath: [`inset(0 ${(1 - from) * 100}% 0 ${from * 100}%)`, 'inset(0)'] },
-      { duration: 850, easing: 'cubic-bezier(.5, 0, .1, 1)', pseudoElement: '::view-transition-new(root)' },
-    );
-  }, () => {}); // Rejects when another change interrupts this one. The paint still happened.
 }
 
 function start(startedWith = '') {
@@ -351,7 +339,7 @@ let sayTimer;
 function showStatus() {
   clearTimeout(sayTimer);
   if (view === 'set') message.textContent = `Drag the scale, or ${press().toLowerCase()} the time to type`;
-  if (view === 'run' && active) message.textContent = soundReady() ? `Ends at ${timeOfDay(active.endsAt)}` : `${press()} anywhere to turn on sound`;
+  if (view === 'run' && active) message.textContent = muted() || soundReady() ? `Ends at ${timeOfDay(active.endsAt)}` : `${press()} anywhere to turn on sound`;
   if (view === 'paused' && active) message.textContent = `Paused, ${formatClock(active.left)} left`;
   if (view === 'done') message.textContent = !canStore ? STORAGE_ERROR : `${minutes(finished.focusedMs)} min saved, ${timeOfDay(finished.start)} to ${timeOfDay(finished.end)}`;
 }
@@ -406,7 +394,20 @@ function setDuration(ms) {
   save('duration', ms);
   describeScale(ms);
 }
+const presets = $('presets').querySelectorAll('button');
+for (const button of presets) {
+  button.onclick = () => {
+    if (view !== 'set') return;
+    settle();
+    glideTo(Number(button.value));
+    showStatus();
+  };
+}
+
 function describeScale(ms) {
+  for (const button of presets) {
+    button.setAttribute('aria-pressed', ms === Number(button.value) * 60000);
+  }
   scale.setAttribute('aria-valuenow', minutes(ms));
   scale.setAttribute('aria-valuetext', `${formatClock(ms)} minutes`);
 }
@@ -414,7 +415,7 @@ function describeScale(ms) {
 // Dragging the scale
 
 const clampMinutes = (v) => Math.min(MAX_MINUTES, Math.max(1, v));
-const settingPpm = () => (scale.clientWidth < 640 ? 11 : 15); // pixels per minute
+const settingPpm = () => (scale.clientWidth < 500 ? 14 : 26); // pixels per minute
 let drag = null;
 
 function settle() {
@@ -463,7 +464,8 @@ scale.onkeydown = (e) => {
 function glideTo(target) {
   state.moving = false;
   setDuration(target * 60000);
-  tween({ value: target }, 500);
+  tween({ value: target }, 300);
+  renderTime();
 }
 
 // Drawing. One camera covers every view: while setting it is centered on the chosen minute,
@@ -471,7 +473,6 @@ function glideTo(target) {
 
 const state = { value: 0, zoom: 0, tween: null, moving: false, velocity: 0, doneAt: 0 };
 let markerX = 0;
-const markerShare = () => clamp01(markerX / (innerWidth || 1));
 const ctx = scale.getContext('2d');
 const TICKS = [1, 5, 10, 60, 300, 900, 3600]; // seconds, each a multiple of the one before
 const NUMBERS = [60, 300, 600, 1800, 3600, 7200];
@@ -521,7 +522,7 @@ function draw(now) {
   ctx.lineCap = 'round';
   ctx.lineWidth = 2;
   ctx.strokeStyle = ctx.fillStyle = style.color;
-  const step = TICKS.find((s) => s * pps > 3.5) ?? 3600;
+  const step = view === 'set' ? 30 : TICKS.find((s) => s * pps > 3.5) ?? 3600;
   const first = Math.max(0, Math.ceil(-zeroX / pps / step) * step);
   const last = Math.min(MAX_MINUTES * 60, (W - zeroX) / pps);
   for (let s = first; s <= last; s += step) {
@@ -535,9 +536,12 @@ function draw(now) {
       full = smooth((front - x) / 120);
       swell = Math.exp(-(((x - front) / 90) ** 2)) * 0.5;
     }
+    if (view === 'set') {
+      ctx.strokeStyle = x <= markerX ? style.borderTopColor : style.color;
+    }
     const size = lerp(0.46, 0.7, clamp01((spacing - 30) / 50));
-    const h = tall * Math.min(1, lerp(0.13, size, full) + swell * lerp(0.4, 1, full));
-    ctx.globalAlpha = clamp01((spacing - 3.5) / 4) * beyond * lerp(0.4, view === 'paused' ? 0.5 : 0.95, full);
+    const h = view === 'set' ? (s % 300 === 0 ? 38 : s % 60 === 0 ? 23 : 12) : tall * Math.min(1, lerp(0.13, size, full) + swell * lerp(0.4, 1, full));
+    ctx.globalAlpha = view === 'set' ? (x <= markerX ? 0.95 : 0.58) : clamp01((spacing - 3.5) / 4) * beyond * lerp(0.4, view === 'paused' ? 0.5 : 0.95, full);
     ctx.beginPath();
     ctx.moveTo(x, floor);
     ctx.lineTo(x, floor - h);
@@ -551,13 +555,17 @@ function draw(now) {
     const x = zeroX + s * pps;
     const beyond = x > zeroX + total * ppm + 1 ? 1 - zoom : 1;
     ctx.globalAlpha = 0.8 * beyond * clamp01((coarsest(NUMBERS, s || 7200) * pps - 34) / 12);
+    if (view === 'set' && Math.abs(x - markerX) < 1) {
+      ctx.fillStyle = style.borderTopColor;
+      ctx.globalAlpha = 1;
+    } else ctx.fillStyle = style.color;
     ctx.fillText(s / 60, x, H - 4);
   }
 
   if (view !== 'done') {
     ctx.globalAlpha = 1;
     ctx.strokeStyle = style.borderTopColor;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(markerX, floor);
     ctx.lineTo(markerX, 4);
@@ -592,11 +600,23 @@ function frame(now) {
 }
 new MutationObserver(() => (changedAt = performance.now() + 1500)).observe(root, { attributeFilter: ['data-view'] });
 addEventListener('resize', () => (changedAt = performance.now()));
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => (themeColor.content = getComputedStyle(root).getPropertyValue('--bg')));
 
 // Sound. Synthesized, so there is no audio file to fetch when the tab is in the background.
 
 let audio;
+const sound = $('sound');
+function setChime(enabled) {
+  sound.setAttribute('aria-pressed', enabled);
+  sound.title = enabled ? 'Mute end chime' : 'Enable end chime';
+  if (view === 'run') showStatus();
+}
+setChime(load('chime', true, (v) => typeof v === 'boolean'));
+sound.onclick = () => {
+  const enabled = sound.getAttribute('aria-pressed') !== 'true';
+  setChime(enabled);
+  save('chime', enabled);
+};
+const muted = () => sound.getAttribute('aria-pressed') === 'false';
 const soundReady = () => audio?.state === 'running';
 
 function unlockSound() {
@@ -611,7 +631,7 @@ addEventListener('pointerup', unlockSound);
 addEventListener('keydown', unlockSound);
 
 function chime() {
-  if (!audio) return;
+  if (!audio || muted()) return;
   const strike = (at, pitch) => {
     for (const [ratio, gain, decay] of [[1, 0.3, 2.4], [2, 0.1, 1.5], [2.99, 0.06, 0.8], [5.4, 0.02, 0.3]]) {
       const osc = audio.createOscillator(), amp = audio.createGain();
@@ -700,18 +720,11 @@ function exportDay(day, button) {
 const withToday = (action) => (e) => {
   const today = days().find((d) => d.key === dayKey(Date.now()));
   if (today) action(today, e.currentTarget);
-  else say('Nothing to export yet. Finish a session or save a note first.');
+  else sheetMessage.textContent = 'Finish a session or save a note first.';
 };
 
 $('export-today').onclick = withToday(exportDay);
-$('copy-today').onclick = withToday(async (day) => {
-  try {
-    await navigator.clipboard.writeText(toMarkdown(day));
-    say('Copied today as Markdown.');
-  } catch {
-    say('Could not copy. Use Export today to download.');
-  }
-});
+$('copy-today').onclick = withToday((day) => copyFromSheet(toMarkdown(day), 'Copied today as Markdown.'));
 
 const sheetMessage = $('sheet-message');
 async function copyFromSheet(text, success) {
@@ -934,7 +947,7 @@ if (active) {
 } else {
   applyPreset();
   describeScale(duration);
-  tween({ value: duration / 60000 }, 1400);
+  state.value = duration / 60000;
   setView('set', { animate: false });
 }
 document.fonts.ready.then(() => (changedAt = performance.now()));

@@ -12,7 +12,7 @@
 <meta property="og:url" content="https://nordew.github.io/one-sitting/">
 <meta property="og:image" content="https://nordew.github.io/one-sitting/preview.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#e6edef">
+<meta name="theme-color" content="#0d0d0d">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="geologica.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -20,22 +20,36 @@
 </head>
 <body>
 <header>
-  <div>
-    <h1>One Sitting</h1>
-    <p>No account. Sessions stay in this browser.</p>
+  <h1><img src="icon.svg" width="32" height="32" alt="">One Sitting</h1>
+  <div class="actions">
+    <button id="sound" aria-label="End chime" aria-pressed="true" title="Mute end chime">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 5.5 9H2v6h3.5l5.5 5ZM15 8q4 4 0 8m3-11q7 7 0 14"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 5.5 9H2v6h3.5l5.5 5ZM16 9l6 6m0-6-6 6"/></svg>
+    </button>
+    <button id="open-sessions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>Sessions</button>
   </div>
-  <nav aria-label="Open in a new tab">
-    <a href="https://www.youtube.com/@ObsidianSoundfields" target="_blank" rel="noopener noreferrer" title="Obsidian Soundfields on YouTube">Ambient music</a>
-    <a href="https://excalidraw.com" target="_blank" rel="noopener noreferrer">Excalidraw</a>
-  </nav>
 </header>
 
 <main>
-  <input id="time" value="25:00" aria-label="Focus time in minutes, or minutes and seconds" autocomplete="off" spellcheck="false" inputmode="numeric" enterkeyhint="done">
-  <input id="label" placeholder="What are you working on?" aria-label="Session label, optional" maxlength="120" autocomplete="off" enterkeyhint="go">
+  <div class="task">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16 12-12q2-2 4 0t0 4L8 20l-5 1Zm10-10 4 4"/></svg>
+    <input id="label" placeholder="What are you working on?" aria-label="Session label, optional" maxlength="120" autocomplete="off" enterkeyhint="go">
+  </div>
   <p id="context" tabindex="0" hidden></p>
+  <input id="time" value="25:00" aria-label="Focus time in minutes, or minutes and seconds" autocomplete="off" spellcheck="false" inputmode="numeric" enterkeyhint="done">
   <canvas id="scale" role="slider" tabindex="0" aria-label="Focus time" aria-valuemin="1" aria-valuemax="999" aria-valuenow="25"></canvas>
-  <button id="primary" type="button">Start</button>
+  <div id="presets" role="group" aria-label="Duration presets">
+    <button value="5">5 min</button>
+    <button value="15">15 min</button>
+    <button value="25">25 min</button>
+    <button value="45">45 min</button>
+    <button value="60">60 min</button>
+  </div>
+  <button id="primary" type="button">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z"/></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M17 5v14"/></svg>
+    <span id="action">Start</span>
+  </button>
   <div id="status">
     <span id="message"></span>
     <button id="finish-early" type="button" hidden>Finish early</button>
@@ -48,14 +62,14 @@
 
 <footer>
   <form id="note-form">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9l7-7V5a2 2 0 0 0-2-2ZM14 21v-7h7M8 8h8M8 12h3"/></svg>
     <input id="note" placeholder="Jot a quick note" aria-label="Quick note, saved to today" maxlength="500" autocomplete="off" enterkeyhint="done">
     <button type="submit">Save</button>
   </form>
-  <div>
-    <button id="open-sessions" type="button">Sessions</button>
-    <button id="copy-today" type="button" aria-label="Copy today's Markdown">Copy today</button>
-    <button id="export-today" type="button">Export today</button>
-  </div>
+  <nav aria-label="Open in a new tab">
+    <a href="https://www.youtube.com/@ObsidianSoundfields" target="_blank" rel="noopener noreferrer" title="Obsidian Soundfields on YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v-5a9 9 0 0 1 18 0v5M3 14a2 2 0 0 1 2-2h2v9H5a2 2 0 0 1-2-2Zm18 0a2 2 0 0 0-2-2h-2v9h2a2 2 0 0 0 2-2Z"/></svg>Ambient music</a>
+    <a href="https://excalidraw.com" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16 12-12q2-2 4 0t0 4L8 20l-5 1Zm10-10 4 4"/></svg>Excalidraw</a>
+  </nav>
 </footer>
 
 <dialog id="sessions" aria-labelledby="sessions-title">
@@ -65,21 +79,29 @@
   </div>
   <div class="sheet-tools" aria-label="Worklog tools">
     <div class="tool-row">
-      <button id="copy-week" type="button">Copy this week</button>
-      <button id="save-backup" type="button">Back up</button>
-      <button id="open-backup" type="button">Restore backup</button>
-      <input id="restore-backup" type="file" accept=".json,application/json" hidden>
+      <button id="copy-today" type="button" aria-label="Copy today's Markdown">Copy today</button>
+      <button id="export-today" type="button">Export today</button>
     </div>
-    <div class="tool-row">
-      <button id="copy-preset" type="button">Copy timer link</button>
-      <label><input id="share-label" type="checkbox"> Include label</label>
-    </div>
-    <form id="obsidian-form" class="tool-row">
-      <button type="submit" title="Requires Obsidian's Daily notes plugin">Append today to Obsidian</button>
-      <input id="obsidian-vault" type="text" maxlength="200" placeholder="Vault (optional)" aria-label="Obsidian vault, optional">
-    </form>
+    <details>
+      <summary>More tools</summary>
+      <div class="tool-row">
+        <button id="copy-week" type="button">Copy this week</button>
+        <button id="save-backup" type="button">Back up</button>
+        <button id="open-backup" type="button">Restore backup</button>
+        <input id="restore-backup" type="file" accept=".json,application/json" hidden>
+      </div>
+      <div class="tool-row">
+        <button id="copy-preset" type="button">Copy timer link</button>
+        <label><input id="share-label" type="checkbox"> Include label</label>
+      </div>
+      <form id="obsidian-form" class="tool-row">
+        <button type="submit" title="Requires Obsidian's Daily notes plugin">Append today to Obsidian</button>
+        <input id="obsidian-vault" type="text" maxlength="200" placeholder="Vault (optional)" aria-label="Obsidian vault, optional">
+      </form>
+    </details>
     <p id="sheet-message" role="status"></p>
   </div>
+  <p class="privacy">Sessions and notes stay in this browser.</p>
   <div id="days"></div>
 </dialog>
 
