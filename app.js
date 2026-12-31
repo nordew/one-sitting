@@ -330,6 +330,7 @@ function renderTime() {
     time.value = text;
     time.classList.toggle('long', text.length > 5);
   }
+  // The Mac menu bar parses these titles, see macos/SessionStatus.swift.
   const title = { set: 'One Sitting', run: `${text} One Sitting`, paused: `Paused ${text}`, done: 'Done. One Sitting' }[view];
   if (document.title !== title) document.title = title;
 }
